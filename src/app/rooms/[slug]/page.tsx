@@ -155,15 +155,14 @@ export default function RoomDetailPage({ params }: { params: Promise<{ slug: str
       return
     }
 
-    // 2. Create Razorpay order server-side
-    const EUR_TO_INR = 90
+    // 2. Create Razorpay order server-side (amount calculated server-side)
     const orderRes = await fetch('/api/razorpay/create-order', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        amount: Math.round(totalPrice * EUR_TO_INR),
         currency: 'INR',
         booking_meta: {
+          room_id: room.id,
           room_name: room.name,
           guest_email: formData.guest_email,
           check_in: formData.check_in,

@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabase } from '@/lib/supabase'
 import { Resend } from 'resend'
+import { rooms } from '@/data/rooms'
 
 const OWNER_EMAIL = process.env.OWNER_EMAIL || 'owner@maisonceleste.com'
 const FROM_EMAIL = process.env.FROM_EMAIL || 'onboarding@resend.dev'
@@ -48,6 +49,24 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Payment verification failed' }, { status: 400 })
     }
 
+    // ── 1a. Server-side date validation (BUG-01) ─────────────────────────────
+    const checkinMs = new Date(booking.check_in).getTime()
+    const checkoutMs = new Date(booking.check_out).getTime()
+    const nights = Math.round((checkoutMs - checkinMs) / (1000 * 60 * 60 * 24))
+    if (!isFinite(nights) || nights < 1) {
+      return NextResponse.json({ error: 'Invalid booking dates' }, { status: 400 })
+    }
+
+    // ── 1b. Verify reported price matches server-calculated price (SEC-02) ───
+    const room = rooms.find(r => r.id === String(booking.room_id))
+    if (!room) {
+      return NextResponse.json({ error: 'Invalid room' }, { status: 400 })
+    }
+    const expectedTotal = room.price_per_night * nights
+    if (Math.abs(Number(booking.total_price) - expectedTotal) > 0.01) {
+      return NextResponse.json({ error: 'Payment amount mismatch' }, { status: 400 })
+    }
+
     // ── 2. Save confirmed booking ────────────────────────────────────────────
     const { error: sbError } = await supabase.from('bookings').insert([{
       guest_name: booking.guest_name,
@@ -72,7 +91,6 @@ export async function POST(req: NextRequest) {
     // ── 3. Send emails ───────────────────────────────────────────────────────
     const resend = new Resend(process.env.RESEND_API_KEY)
     const formatDate = (d: string) => new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
-    const nights = Math.round((new Date(booking.check_out).getTime() - new Date(booking.check_in).getTime()) / (1000 * 60 * 60 * 24))
 
     const guestRows = [
       detailRow('Room', escHtml(booking.room_name)),
