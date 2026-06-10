@@ -59,24 +59,28 @@ None.
 
 ---
 
-## SEC-05 — Inactive Middleware
+## SEC-05 — Inactive Middleware (Re-evaluated: False Positive)
 
 ### Files Changed
-- `src/middleware.ts` *(new)*
-- `src/proxy.ts` *(neutralized)*
+- `src/proxy.ts` *(restored — was incorrectly neutralized during a prior fix attempt)*
 
-### Root Cause
-Route protection logic existed in `src/proxy.ts` as a module export, but Next.js was not executing it as active middleware. The file had the correct structure for Next.js 16's `proxy.ts` convention but the audit confirmed it was not protecting routes in practice.
+### Re-evaluation Finding
+**SEC-05 is a false positive.** In Next.js 16, `middleware.ts` has been renamed to `proxy.ts`. The correct file convention is `proxy.ts` exporting a function named `proxy`. The build output confirms this:
 
-### Fix Applied
-Created `src/middleware.ts` using Next.js's backward-compatible `middleware` function convention. This file is actively picked up by Next.js as middleware and enforces the same protection: all `/api/admin/*` routes require a valid `admin_session` cookie, with the exception of `/api/admin/login`.
+```
+ƒ Proxy (Middleware)
+```
 
-`src/proxy.ts` was neutralized (middleware exports removed) so it no longer competes as a second middleware candidate.
+The original `src/proxy.ts` was already the active middleware. It had the correct file name, correct named export (`proxy`), and a valid `config.matcher`. The audit's claim that it was "not active" was incorrect for this Next.js version.
+
+A first fix attempt created `src/middleware.ts` alongside `proxy.ts`, which caused a build conflict ("Both middleware.ts and proxy.ts are detected"). That `middleware.ts` has been deleted. `proxy.ts` is restored to its original protection logic.
+
+### Current State of proxy.ts
+Protects all `/api/admin/*` routes (except `/api/admin/login`) by requiring a valid `admin_session` cookie. Returns HTTP 401 on missing or invalid sessions. Confirmed active by `npm run build`.
 
 ### Verification
+- `npm run build` succeeds cleanly. Build output shows `ƒ Proxy (Middleware)` confirming the proxy is active.
 - TypeScript compilation passes with no errors.
-- Middleware correctly matches `/api/admin/:path*` via the `config.matcher`.
-- `/api/admin/login` is explicitly excluded from the session check.
 
 ### New Environment Variables Required
 None.
@@ -122,7 +126,7 @@ None.
 |---------|--------|------------------------|
 | SEC-02 Payment amount manipulation | Fixed | 400 on mismatch, amount ignored |
 | SEC-03 Admin login rate limiting   | Fixed | 429 after 5 attempts/15 min |
-| SEC-05 Inactive middleware         | Fixed | 401 on missing/invalid session |
+| SEC-05 Inactive middleware         | False positive — proxy.ts was already active in Next.js 16 | N/A |
 | BUG-01 Server-side date validation | Fixed | 400 on invalid date range |
 
 No new environment variables are required. All existing UI, booking flow, and admin functionality is preserved.
